@@ -121,6 +121,7 @@ update_option("home","http://blog.localhost:8080");
 wp_insert_post(["post_type"=>"post","post_status"=>"publish","post_title"=>"LAB01-OK","post_content"=>"Hello lab","post_author"=>1]);
 PHP
 example 5 'SHOW TABLES;' | in_node back mysql labblog | grep -F LAB01-OK
+example 5 'SELECT ID, post_content' | in_node back mysql labblog | grep -F 'Hello lab'
 python3 grade.py
 ./lab check
 test "$(cat .local/progress)" = 5
