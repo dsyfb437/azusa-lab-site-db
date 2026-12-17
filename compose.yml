@@ -1,0 +1,40 @@
+name: site-db
+x-node: &node
+  init: true
+  cap_add: [NET_ADMIN]
+  restart: unless-stopped
+  build:
+    context: infra
+services:
+  front:
+    <<: *node
+    build: {context: infra, target: front}
+    hostname: frontend
+    environment:
+      - CODESPACE_NAME
+      - GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN
+    ports: ["127.0.0.1:8080:80"]
+    networks:
+      private: {ipv4_address: 10.52.7.10}
+      gateway: {}
+  back:
+    <<: *node
+    build: {context: infra, target: back}
+    hostname: backend
+    networks:
+      private: {ipv4_address: 10.52.7.20}
+  observer:
+    init: true
+    build: {context: infra, target: tools}
+    hostname: observer
+    command: ["sleep","infinity"]
+    restart: unless-stopped
+    networks:
+      private: {ipv4_address: 10.52.7.90}
+networks:
+  private:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.52.7.0/24
+  gateway: {}

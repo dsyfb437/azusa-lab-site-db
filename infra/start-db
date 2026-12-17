@@ -1,0 +1,20 @@
+#!/bin/bash
+set -eu
+firewall restore
+install -d -o mysql -g mysql /run/mysqld /var/lib/mysql /var/log/mysql
+if ! test -d /var/lib/mysql/mysql; then
+  mysqld --initialize-insecure --user=mysql
+fi
+# 仅在后端容器内生成本机 root 的口令。首次正常启动时在接收连接前设置。
+umask 077
+if ! test -s /root/.my.cnf; then
+  password=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+  printf "[client]\nuser=root\npassword=%s\nprotocol=socket\n" "$password" > /root/.my.cnf
+  printf "ALTER USER 'root'@'localhost' IDENTIFIED BY '%s';\n" "$password" > /var/lib/mysql/lab-init.sql
+  chown mysql:mysql /var/lib/mysql/lab-init.sql
+fi
+if test -f /var/lib/mysql/lab-init.sql; then
+  mv /var/lib/mysql/lab-init.sql /run/mysqld/lab-init.sql
+  exec mysqld --user=mysql --mysqlx=0 --secure-file-priv=NULL --init-file=/run/mysqld/lab-init.sql
+fi
+exec mysqld --user=mysql --mysqlx=0 --secure-file-priv=NULL

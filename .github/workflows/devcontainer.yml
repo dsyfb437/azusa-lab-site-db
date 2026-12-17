@@ -1,0 +1,39 @@
+name: Codespaces container smoke test
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Start the real development container and its nested services
+        run: |
+          npm install --ignore-scripts -g @devcontainers/cli@0.93.0
+          devcontainer up --workspace-folder . --remote-env CODESPACE_NAME=smoke-test --remote-env GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN=app.github.dev
+      - name: Check startup, isolation, terminal guidance and HTTPS adaptation
+        run: |
+          devcontainer exec --workspace-folder . bash -se <<'CHECK'
+          docker compose ps
+          ./lab
+          ./lab check || test "$?" = 1
+          test "$(cat .local/progress)" = 1
+          ./lab hint
+          curl -fsS http://127.0.0.1:8080/ | grep -qi 'Apache2'
+          docker compose exec -T front bash -c 'test -s /etc/lab-origin.php && php -l /etc/lab-origin.php'
+          docker compose exec -T front bash -c 'echo "<?php echo (isset(\$_SERVER[\"HTTPS\"]) ? \$_SERVER[\"HTTPS\"] : \"no\").\" \".\$_SERVER[\"HTTP_HOST\"];" > /var/www/html/probe.php'
+          curl -fsS http://127.0.0.1:8080/probe.php | grep -F 'on smoke-test-8080.app.github.dev'
+          docker compose exec -T back iptables -S INPUT
+          docker compose exec -T observer ping -c1 10.52.7.20
+          CHECK
+      - name: Show daemon diagnostics if initialization fails
+        if: failure()
+        run: |
+          docker ps -a
+          id=$(docker ps -q --filter "label=devcontainer.local_folder=$PWD" | head -1)
+          if [ -n "$id" ]; then
+            docker exec -u root "$id" sh -c 'iptables --version; tail -n 40 /tmp/dockerd.log'
+          fi

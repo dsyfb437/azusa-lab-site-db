@@ -1,0 +1,11 @@
+#!/bin/bash
+# 只在实验容器中运行。用系统提供的 iptables-save 保留当前规则。
+set -euo pipefail
+file=/etc/lab-ipv4.rules
+case "${1:-}" in
+  save)
+    iptables-save -t filter > "$file"
+    iptables -S INPUT > /etc/lab-input.snapshot;;
+  restore) if [[ -s $file ]]; then iptables-restore < "$file"; fi;;
+  *) echo '用法：firewall save 或 firewall restore' >&2; exit 2;;
+esac

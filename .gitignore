@@ -1,0 +1,14 @@
+__pycache__/
+.env*
+wp-config.php
+*.sql
+*.log
+*.key
+*.pem
+*.tar*
+*.zip
+*.qcow2
+*.iso
+*.img
+*.cnf
+.local/

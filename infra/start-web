@@ -1,0 +1,12 @@
+#!/bin/bash
+set -eu
+firewall restore
+# Codespaces 在外部入口终止 HTTPS。只信任平台提供的域名，忽略请求自带的转发头。
+if [[ -n ${CODESPACE_NAME:-} ]]; then
+    domain=${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN:-app.github.dev}
+    host="$CODESPACE_NAME-8080.$domain"
+    [[ $host =~ ^[a-zA-Z0-9.-]+$ ]]
+    printf "<?php\n\$_SERVER['HTTPS']='on';\n\$_SERVER['HTTP_HOST']='%s';\n\$_SERVER['SERVER_PORT']='443';\n" "$host" >/etc/lab-origin.php
+    echo "auto_prepend_file=/etc/lab-origin.php" >/etc/php/8.3/apache2/conf.d/90-lab.ini
+fi
+exec apache2ctl -D FOREGROUND

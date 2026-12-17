@@ -1,0 +1,17 @@
+name: Lab integration
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - run: docker compose up -d --build
+      - run: bash tests/integration.sh
+      - if: failure()
+        run: docker compose ps -a && docker compose logs --tail 25
+      - if: always()
+        run: docker compose down -v
