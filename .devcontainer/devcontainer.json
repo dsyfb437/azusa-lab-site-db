@@ -23,9 +23,16 @@
     "onAutoForward": "ignore"
   },
   "postStartCommand": "bash lab up",
+  "postAttachCommand": "bash infra/watch",
   "customizations": {
     "vscode": {
       "settings": {
+        "terminal.integrated.profiles.linux": {
+          "frontend": { "path": "/bin/bash", "args": ["${containerWorkspaceFolder}/infra/console", "front"], "overrideName": true },
+          "backend": { "path": "/bin/bash", "args": ["${containerWorkspaceFolder}/infra/console", "back"], "overrideName": true },
+          "observer": { "path": "/bin/bash", "args": ["${containerWorkspaceFolder}/infra/console", "observer"], "overrideName": true }
+        },
+        "terminal.integrated.defaultProfile.linux": "frontend",
         "github.copilot.enable": {
           "*": false
         },

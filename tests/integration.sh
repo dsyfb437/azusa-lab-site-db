@@ -12,6 +12,9 @@ debug_firewall(){
 trap debug_firewall ERR
 waitdb(){ for i in {1..60}; do if in_node back mysql -Nse 'SELECT 1' 2>/dev/null | grep -qx 1; then return; fi; sleep 1; done; return 1; }
 waitdb
+# A grading ping must not advance a new student's issue.
+python3 -c 'import tutor; assert not tutor.tick() and tutor.stored()==0'
+in_node front bash -ic 'ping -c 1 10.52.7.20; test -e /tmp/lab-ping-ok'
 ./lab
 ./lab hint
 ./lab check || test "$?" -eq 1
@@ -23,7 +26,7 @@ assert not any(ok for ok,_ in network())
 assert not any(ok for ok,_ in application())
 PY
 in_node back sed -i 's/^bind-address.*/bind-address = 10.52.7.20/' /etc/mysql/mysql.conf.d/mysqld.cnf
-docker compose restart back
+python3 -c 'import tutor; assert tutor.apply_bind_address()'
 waitdb
 in_node observer nc -zw3 10.52.7.20 3306
 for node in front back; do

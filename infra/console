@@ -1,0 +1,34 @@
+#!/bin/bash
+# A profile is a real, interactive shell in one lab container.
+set -eu
+cd "$(dirname "$0")/.."
+mkdir -p .local
+role=${1:-front}
+case "$role" in
+    front) label=frontend;;
+    back) label=backend;;
+    observer) label=observer;;
+    *) exec /bin/bash -i;;
+esac
+printf '\033]0;%s\007' "$label"
+echo "正在连接 $label，首次安装需要几分钟。可以先回到 Issue 看第 1 步。"
+bash infra/watch
+ready() {
+    docker compose exec -T "$role" true >/dev/null 2>&1 &&
+    docker compose exec -T back mysqladmin ping --silent >/dev/null 2>&1
+}
+while true; do
+    count=0
+    until ready; do
+        count=$((count+1))
+        if (( count == 60 )); then echo '还在等待环境。可在命令面板查看 Codespaces: View Creation Log。'; fi
+        if (( count >= 200 )); then echo '等待超时。请检查创建日志。'; exec /bin/bash -i; fi
+        sleep 3
+    done
+    echo "已连接 $label。实验进度会自动更新到仓库的 Issue。"
+    rc=0
+    bash lab "$role" || rc=$?
+    if [[ $role != back || (! -f .local/restarting && $rc != 137 && $rc != 143) ]]; then exit "$rc"; fi
+    echo '正在重新连接数据库服务器…'
+    sleep 2
+done

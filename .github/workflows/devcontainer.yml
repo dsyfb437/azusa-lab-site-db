@@ -16,7 +16,9 @@ jobs:
           devcontainer up --workspace-folder . --remote-env CODESPACE_NAME=smoke-test --remote-env GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN=app.github.dev
       - name: Check startup, isolation, terminal guidance and HTTPS adaptation
         run: |
-          devcontainer exec --workspace-folder . bash -se <<'CHECK'
+          mkdir -p .local
+          cat >.local/verify.sh <<'CHECK'
+          set -euo pipefail
           docker compose ps
           ./lab
           ./lab check || test "$?" = 1
@@ -28,7 +30,9 @@ jobs:
           curl -fsS http://127.0.0.1:8080/probe.php | grep -F 'on smoke-test-8080.app.github.dev'
           docker compose exec -T back iptables -S INPUT
           docker compose exec -T observer ping -c1 10.52.7.20
+          echo "Browser-facing checks passed"
           CHECK
+          devcontainer exec --workspace-folder . bash .local/verify.sh
       - name: Show daemon diagnostics if initialization fails
         if: failure()
         run: |

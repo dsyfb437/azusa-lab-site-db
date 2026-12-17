@@ -13,15 +13,22 @@ case "$1" in
     docker compose up -d --no-recreate
     for i in {1..60}; do
         if docker compose exec -T back mysqladmin ping --silent >/dev/null 2>&1; then
-            echo '环境就绪。运行 ./lab 查看当前任务。'
-            python3 tutor.py lesson
+            echo '环境就绪。'
+            if [[ ${CODESPACES:-} == true ]]; then bash infra/watch; else python3 tutor.py lesson; fi
             exit 0
         fi
         sleep 1
     done
     echo '数据库未启动，请查看 docker compose logs back' >&2
     exit 1;;
-  front|back|observer) exec docker compose exec -e MYSQL_HISTFILE=/dev/null -e HISTFILE=/dev/null "$1" bash;;
+  front|back|observer)
+    if ! docker compose exec -T "$1" true >/dev/null 2>&1; then
+        echo '这台主机还没启动。第一次打开 Codespace 时，后台要花几分钟安装环境。' >&2
+        echo '如果 Configuration 终端还显示 Running postStartCommand，请先等它结束，再重试刚才的命令。' >&2
+        echo '如果安装已结束或曾停止实验，在仓库终端运行 ./lab up，看到「环境就绪」后再试。' >&2
+        exit 2
+    fi
+    exec docker compose exec -e MYSQL_HISTFILE=/dev/null -e HISTFILE=/dev/null "$1" bash;;
   restart-db) docker compose restart back;;
   url)
     if [[ -n ${CODESPACE_NAME:-} ]]; then

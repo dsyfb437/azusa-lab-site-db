@@ -25,4 +25,6 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
     && printf 'ServerName default.invalid\n' > /etc/apache2/conf-enabled/lab.conf
 COPY --from=upstream /wordpress.tar.gz /opt/lab/wordpress.tar.gz
 COPY --chmod=755 start-web /usr/local/bin/start-web
+COPY front.bash /etc/lab-interactive.bash
+RUN echo ". /etc/lab-interactive.bash" >> /root/.bashrc
 CMD ["start-web"]

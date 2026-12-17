@@ -1,0 +1,7 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/.."
+[[ ${CODESPACES:-} == true && -n ${GITHUB_REPOSITORY:-} ]] || exit 0
+mkdir -p .local
+# Opening another terminal or reconnecting must not create a second watcher.
+nohup setsid flock -n .local/coach.lock python3 -u tutor.py auto </dev/null >>.local/coach.log 2>&1 &

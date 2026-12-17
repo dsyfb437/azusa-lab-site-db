@@ -12,25 +12,15 @@ STATE = ROOT / ".local" / "progress"
 SYNC = STATE.with_name("sync")
 SIZES = [3,4,4,4,4]
 NAMES = [name for name,_ in STEPS] + ["完成"]
-HINTS = [
-    "用两个终端分别进入 front 和 back。在 ip -br -4 addr 中找 10.52.7 开头的地址。先记录，再 ping。",
-    "先看 ss -lnt。再对照 iptables -S INPUT 中的来源、目的端口与默认策略。两条路径都不通时，先检查允许的那条。保存规则后再验收。",
-    "在后端核对 CURRENT_USER() 和 SHOW GRANTS。注意客户端 -h 的值与账户 @ 后面的地址各由谁使用。错误 1044 表示已经完成登录。",
-    "apache2ctl -S 能发现站点是否已启用。URL 不变而 Host 改变时，哪份页面出现？再查前端的入站策略及保存状态。",
-    "先核对 DocumentRoot 和首页顺序。如果安装器不能创建配置，请看权限提示。确认发的是文章、已经发布且标题完全一致。不要打印配置文件。",
-    "修改文章后再查看 post_type 和 post_parent。一次发布产生几行，哪些才是公开文章？"
-]
-
 def lesson(stage, for_issue=False):
     text=(ROOT / "steps" / f"{stage}.md").read_text(encoding="utf-8").strip()
-    if for_issue: return text
-    if stage==0:
-        text=text.replace("[打开这个仓库的 Codespace](https://github.com/codespaces/new/{{repo}})。首次启动需要几分钟。等环境准备好后，", "")
-    return text.replace("回复 `提示`","在外层终端运行 `./lab hint`").replace("我会在这里发下一步","这里会显示下一步")
+    if for_issue:
+        return text
+    return "\n\n".join(part for part in text.split("\n\n") if "{{repo}}" not in part)
 
 def hint(stage):
     guide=ROOT/"hints"/f"{stage}.md"
-    return HINTS[stage]+("\n\n"+guide.read_text(encoding="utf-8") if guide.exists() else "")
+    return guide.read_text(encoding="utf-8").strip() if guide.exists() else lesson(stage)
 
 def stored():
     try:
@@ -50,9 +40,9 @@ def notify(stage):
     except (OSError,subprocess.TimeoutExpired):
         return False
 
-def check(watch=False):
+def check(watch=False, automatic=False):
     if run("front","true") is None or run("back","true") is None:
-        print("服务尚未就绪。在外层终端运行 ./lab up")
+        if not watch: print("服务还没准备好。如果正在安装或重启，稍后再试。否则在仓库终端运行 ./lab up。")
         return 2
     # 每次从头复查，避免上一步回退后仍显示满分。
     for i,(title,tests) in enumerate(STEPS):
@@ -72,17 +62,60 @@ def check(watch=False):
             for ok,label in rows:
                 print(" ✓" if ok else " ·",label)
             print("需要提示时运行 ./lab hint")
-    if old!=stage:
+    if old!=stage and (not automatic or stage>old):
         STATE.parent.mkdir(exist_ok=True)
         STATE.write_text(str(stage))
         print("\n"+lesson(stage),flush=True)
-        if SYNC.exists() and not notify(stage):
+        if not automatic and SYNC.exists() and not notify(stage):
             print("本地进度已保存。Issue 同步未成功，请确认副本权限后运行 ./lab sync。")
     return 0 if stage==5 else 1
 
+def apply_bind_address():
+    # Only restart on a saved change to the lab address. Never rewrite student files.
+    path="/etc/mysql/mysql.conf.d/mysqld.cnf"
+    value=run("back",r"sed -nE 's/^[[:space:]]*bind-address[[:space:]]*=[[:space:]]*([0-9.]+).*/\1/p' "+path)
+    if value!="10.52.7.20":
+        return False
+    active=run("back","ss -H -lnt 'sport = :3306'")
+    if not active or "127.0.0.1:3306" not in active:
+        return False
+    if run("back","mysqld --validate-config --user=mysql --mysqlx=0 --secure-file-priv=NULL") is None:
+        return False
+    signal=STATE.with_name("restarting")
+    signal.touch()
+    try:
+        subprocess.run(["docker","compose","restart","back"],timeout=45,check=True)
+    except (subprocess.SubprocessError,OSError):
+        print("重启失败，请检查 MySQL 配置。")
+    finally:
+        signal.unlink(missing_ok=True)
+    return True
+
+def tick():
+    # The first task must not be solved by the grader's own ping.
+    if stored()==0 and run("front","test -e /tmp/lab-ping-ok") is None:
+        return False
+    if stored()==1 and apply_bind_address():
+        return False
+    rc=check(watch=True,automatic=True)
+    stage=stored()
+    sent=STATE.with_name("sent")
+    try:
+        last=int(sent.read_text())
+    except (ValueError,OSError):
+        last=0
+    if stage>last:
+        if not notify(stage):
+            print("暂时无法同步，下一轮重试。")
+            return False
+        sent.write_text(str(stage))
+    return rc==0
+
 def main(op):
     STATE.parent.mkdir(exist_ok=True)
-    if op=="lesson":
+    if op=="auto":
+        while not tick(): time.sleep(8)
+    elif op=="lesson":
         print(lesson(stored()))
     elif op=="hint":
         print(hint(stored()))
@@ -103,10 +136,15 @@ def main(op):
         print(lesson(stored()),flush=True)
         if op=="start" and SYNC.exists() and stored() and not notify(stored()):
             print("暂时无法同步到 Issue，可以继续在终端做实验。",flush=True)
+        pending=False
         try:
             while True:
                 rc=check(watch=True)
-                if rc!=1: return rc
+                if rc==0: return 0
+                if rc==2 and not pending:
+                    print("暂时连不上实验主机，我会自动重试。如果服务已停止，在另一个仓库终端运行 ./lab up。",flush=True)
+                if pending and rc==1: print("已恢复检查。",flush=True)
+                pending=rc==2
                 time.sleep(15)
         except KeyboardInterrupt:
             return 0
