@@ -2,11 +2,14 @@
 import json
 import os
 from pathlib import Path
+import re
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 
 import tutor
+import grade
 from infra import issue
 
 
@@ -43,6 +46,8 @@ class CoachTest(unittest.TestCase):
             self.assertEqual(len(comments),5)
             self.assertIn("codespaces/new/student/blog",records[0]["body"])
             self.assertIn("🏆 已通关",records[0]["body"])
+            for comment in comments:
+                self.assertEqual(records[0]["body"].count(comment["html_url"]), 1)
             for i,entry in enumerate(records+comments[:-1],1):
                 body=entry["body"]
                 self.assertIn(f"第 {i}/5 步",body)
@@ -52,6 +57,45 @@ class CoachTest(unittest.TestCase):
                 self.assertNotIn("回复 `提示`",body)
             self.assertIn("LAB01-OK",comments[-1]["body"])
             self.assertIn("19 项检查全部通过",comments[-1]["body"])
+
+    def test_student_panels(self):
+        with patch.dict(os.environ, GITHUB_REPOSITORY="learner/blog"):
+            for n in range(5):
+                text = issue.panel(n)
+                with self.subTest(step=n + 1):
+                    self.assertIn("### 📖", text)
+                    self.assertIn("### ⌨️", text)
+                    self.assertNotIn("{{repo}}", text)
+                    self.assertNotIn("./lab ", text)
+                    self.assertEqual(text.count("<details>"), text.count("</details>"))
+                    self.assertEqual(text.count("<summary>"), text.count("<details>"))
+                    self.assertEqual(text.count("```") % 2, 0)
+                    self.assertNotIn("<details>", tutor.lesson(n))
+                    self.assertNotIn("{{repo}}", tutor.lesson(n))
+                    for block in re.findall(r"^```sh\n(.*?)\n```$", text, re.M | re.S):
+                        subprocess.run(["bash","-n"],input=block,text=True,check=True)
+
+    def test_do_not_restart_inside_editor(self):
+        def run(machine, cmd):
+            if cmd.startswith("sed "):
+                return "10.52.7.20"
+            if cmd == "pgrep -x nano":
+                return "82"
+            self.fail(f"Should have deferred restart, got {cmd}")
+
+        with patch.object(tutor, "run", run):
+            self.assertFalse(tutor.apply_bind_address())
+
+    def test_web_requires_two_sites_and_preview_alias(self):
+        with patch.object(grade, "run", return_value=""), patch.object(grade, "firewall"), \
+                patch.object(grade, "get_page") as http:
+            for default, preview, expected in (
+                (b"default", b"blog", True),
+                (b"blog", b"blog", False),
+                (b"default", b"default", False),
+            ):
+                http.side_effect = [(200, b"blog"), (200, default), (200, preview)]
+                self.assertEqual(list(grade.web())[-1][0], expected)
 
     def test_retry_and_monotonicity(self):
         with tempfile.TemporaryDirectory() as d, patch.object(tutor,"STATE",Path(d)/"progress"), \

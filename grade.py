@@ -19,10 +19,10 @@ def run(machine, cmd):
 def sql(query):
     return run("back", "mysql --protocol=socket -NB --raw -e " + shlex.quote(query))
 
-def get_page(path):
+def get_page(path, host=HOST):
     c = http.client.HTTPConnection("127.0.0.1", 8080, timeout=10)
     try:
-        c.request("GET", path, headers={"Host": HOST, "Connection": "close"})
+        c.request("GET", path, headers={"Host": host, "Connection": "close"})
         res = c.getresponse()
         return res.status, res.read(2_000_000)
     except (OSError, http.client.HTTPException):
@@ -86,8 +86,13 @@ def web():
     yield bool(re.search(r"(?:\*:80\s+|port 80 namevhost\s+)blog\.localhost\s",vhosts)), "Apache 已加载 blog.localhost 的 80 端口虚拟主机"
     yield firewall("front",80), "前端已保存规则，默认丢弃入站连接，放行 TCP 80"
     yield run("front","test -z \"$(ss -H -lnt 'sport = :3306')\"") is not None, "前端没有监听数据库端口"
-    status, _ = get_page("/")
-    yield 200 <= status < 400, "8080 入口收到了网站响应"
+    # Test the same host comparison as the lesson. Both names must select
+    # distinct sites, and the Codespaces preview must select the blog.
+    status, page = get_page("/")
+    other, default = get_page("/", "example.invalid")
+    preview, alias = get_page("/", "lab-8080.app.github.dev")
+    yield (200 <= status < 400 and other == 200 and page != default and
+           200 <= preview < 400 and alias != default), "8080 入口按 Host 区分默认站点和博客，预览地址可访问博客"
 
 def application():
     # 只向控制端返回退出状态。无需输入密码，也不输出配置内容。

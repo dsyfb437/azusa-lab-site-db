@@ -2,10 +2,52 @@
 # 只在实验容器中运行。用系统提供的 iptables-save 保留当前规则。
 set -euo pipefail
 file=/etc/lab-ipv4.rules
+# These are the same housekeeping rules on the two lab servers. Leave the
+# default policy and the service-specific allow rule to the learner.
+ensure_rule() {
+  iptables -C INPUT "$@" 2>/dev/null || iptables -A INPUT "$@"
+}
+feedback() {
+  local rules host port rule
+  rules=$(cat /etc/lab-input.snapshot)
+  host=$(hostname)
+  case "$host" in
+    backend) port=3306;;
+    frontend) port=80;;
+    *) return 0;;
+  esac
+  echo "已保存 $host 的 IPv4 规则。"
+  if [[ $rules != *"-P INPUT DROP"* ]]; then
+    echo '未命中的入站包仍可能通过。检查 iptables -S INPUT 的第一行。'
+  fi
+  local allowed=no
+  while IFS= read -r rule; do
+    [[ $rule == *"-j ACCEPT"* && $rule != *"-i lo "* &&
+       $rule != *"ESTABLISHED"* && $rule != *"-p icmp "* ]] || continue
+    if [[ $rule != *"-p tcp "* || $rule != *"--dport $port "* ]]; then
+      echo "另有放行规则。检查是否只放行了需要的 TCP $port 端口。"
+    elif [[ $host == backend && $rule != *"-s 10.52.7.10/32 "* ]]; then
+      echo '检查来源地址。比较 frontend 和 observer 的结果。'
+    else
+      allowed=yes
+    fi
+  done <<<"$rules"
+  if [[ $allowed == no ]]; then
+    echo "还没看到预期的 TCP $port 规则。用 iptables -S INPUT 检查，改好后再保存。"
+  fi
+}
 case "${1:-}" in
   save)
     iptables-save -t filter > "$file"
-    iptables -S INPUT > /etc/lab-input.snapshot;;
-  restore) if [[ -s $file ]]; then iptables-restore < "$file"; fi;;
+    iptables -S INPUT > /etc/lab-input.snapshot
+    feedback;;
+  restore)
+    if [[ -s $file ]]; then
+      iptables-restore < "$file"
+    elif [[ $(hostname) == frontend || $(hostname) == backend ]]; then
+      ensure_rule -i lo -j ACCEPT
+      ensure_rule -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+      ensure_rule -p icmp -j ACCEPT
+    fi;;
   *) echo '用法：firewall save 或 firewall restore' >&2; exit 2;;
 esac

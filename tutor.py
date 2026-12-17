@@ -1,6 +1,7 @@
 """检查在当前 Codespace 中运行。远程只发送阶段编号。"""
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -16,7 +17,8 @@ def lesson(stage, for_issue=False):
     text=(ROOT / "steps" / f"{stage}.md").read_text(encoding="utf-8").strip()
     if for_issue:
         return text
-    return "\n\n".join(part for part in text.split("\n\n") if "{{repo}}" not in part)
+    text="\n\n".join(part for part in text.split("\n\n") if "{{repo}}" not in part)
+    return re.sub(r"</?(?:summary|details)>", "", text)
 
 def hint(stage):
     guide=ROOT/"hints"/f"{stage}.md"
@@ -75,6 +77,9 @@ def apply_bind_address():
     path="/etc/mysql/mysql.conf.d/mysqld.cnf"
     value=run("back",r"sed -nE 's/^[[:space:]]*bind-address[[:space:]]*=[[:space:]]*([0-9.]+).*/\1/p' "+path)
     if value!="10.52.7.20":
+        return False
+    # Saving in nano and exiting are separate actions. Don't kill a student's editor.
+    if run("back","pgrep -x nano") is not None:
         return False
     active=run("back","ss -H -lnt 'sport = :3306'")
     if not active or "127.0.0.1:3306" not in active:

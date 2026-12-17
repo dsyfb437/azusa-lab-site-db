@@ -16,25 +16,31 @@ def api(path="",data=None,method=None):
         return json.load(r)
 
 LABELS = ["认出两台主机", "只让网站连进来", "配置数据库账户", "让两个首页共存", "发文，再去数据库找它"]
-HELP = ["我怎么知道自己在哪台主机上？", "监听地址和防火墙分别怎么改？", "连接命令和授权语法", "Apache 配置和对照命令", "安装器写不了配置，怎么办？"]
+HELP = ["ping 有回复却没等到下一步", "没有重连，或两个来源的结果不对",
+        "分清 1044 和 1045，重设实验密码", "没看到 8080 或自己的首页",
+        "安装失败，或发了文章还没通关"]
 
 def panel(n):
     text=lesson(n,for_issue=True).replace("{{repo}}",os.environ["GITHUB_REPOSITORY"])
     head, body=text.split("\n",1)
     if n<5:
         head=f"## 第 {n+1}/5 步 · {head.removeprefix('## ')}"
-        body+=f"\n\n<details>\n<summary>💡 提示 · {HELP[n]}</summary>\n\n{hint(n)}\n\n</details>"
+        body+=f"\n\n<details>\n<summary>🛠️ 排查 · {HELP[n]}</summary>\n\n{hint(n)}\n\n</details>"
     return f"<!-- lab-stage:{n} -->\n{head}\n{body}"
 
-def overview(n,link):
+def overview(n,links):
     title="🏆 已通关 · 5/5" if n==5 else f"第 {n+1}/5 步 · {LABELS[n]}"
     meter="🟩"*n+"⬜"*(5-n)
-    current=f"[{title}]({link})" if link else title
     if not n:
         return panel(0)
-    return (f"{meter}　**{current}**\n\n"
+    # Keep the first lesson accessible even after replacing the Issue body.
+    # Later lessons are permanent comments, so link to them rather than copying them.
+    previous = " · ".join(f"[第 {i + 1} 步 {LABELS[i]}]({links[i]})"
+                          for i in range(1, n) if i in links)
+    return (f"{meter}　**[{title}]({links[n]})**\n\n"
             "<details>\n<summary>回看第 1 步 · 你的博客有两台服务器</summary>\n\n"
-            +panel(0)+"\n\n</details>")
+            + panel(0) + "\n\n</details>"
+            + ("\n\n回看　" + previous if previous else ""))
 
 def stage_of(body):
     m=re.match(r"<!-- lab-stage:([0-5]) -->",body or "")
@@ -46,7 +52,7 @@ def main():
     issues=api("?state=open&per_page=100")
     issue=next((x for x in issues if x["title"]==TITLE and x["user"]["login"]==BOT and "pull_request" not in x),None)
     if issue is None:
-        issue=api(data={"title":TITLE,"body":overview(0,None)})
+        issue=api(data={"title":TITLE,"body":overview(0,{})})
     print(issue["html_url"])
     if mode=="push": return
     path=f'/{issue["number"]}'
@@ -64,7 +70,7 @@ def main():
         for n in range(current+1,goal+1):
             links[n]=api(path+"/comments",{"body":panel(n)})["html_url"]
             current=n
-    body=overview(current,links.get(current))
+    body=overview(current,links)
     if body!=issue["body"]:
         api(path,{"body":body},method="PATCH")
 
